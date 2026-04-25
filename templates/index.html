@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dynamic Story Continuation — Sampanna</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>Dynamic Story Continuation</h1>
+
+      <div class="input-area">
+        <label for="prompt">Enter story prompt / continue a story:</label>
+        <textarea
+          id="prompt"
+          rows="8"
+          placeholder="Type your story here..."
+        ></textarea>
+        <div class="controls">
+          <button id="generateBtn">Generate continuation</button>
+          <button id="resetBtn" class="muted">Reset Memory</button>
+        </div>
+      </div>
+      <div class="result-area">
+        <div class="panel">
+          <h2>Continuation</h2>
+          <pre id="continuation" class="output"></pre>
+        </div>
+
+        <div class="panel">
+          <h2>Memory Summary</h2>
+          <pre id="memory" class="output"></pre>
+        </div>
+      </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

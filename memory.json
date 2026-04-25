@@ -1,0 +1,28 @@
+{
+  "characters": {
+    "Vega": {
+      "traits": [],
+      "mentions": 2,
+      "notes": []
+    },
+    "Captain": {
+      "traits": [],
+      "mentions": 2,
+      "notes": []
+    }
+  },
+  "events": [
+    {
+      "sentence": "Captain Vega stood on the bridge of the starship, watching alien symbols appear on the screen",
+      "verbs": [],
+      "subjects": [],
+      "objects": []
+    },
+    {
+      "sentence": "AIzaSyD7Yent4nWQxjOQfDLYujpLM6XuB1EYWCk",
+      "verbs": [],
+      "subjects": [],
+      "objects": []
+    }
+  ]
+}

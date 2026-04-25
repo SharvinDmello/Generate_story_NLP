@@ -1,0 +1,13 @@
+test case 1:
+Captain Vega stood on the bridge of the starship, watching alien symbols appear on the screen.
+The alien symbols began to pulse with a strange blue light.
+Vega ordered the science officer to analyze the mysterious patterns.
+The ship's computer detected an unknown energy source approaching.
+
+test case 2:
+Elara the young apprentice discovered a hidden chamber beneath the old library.
+Ancient runes on the walls began to glow with soft golden light.
+A mysterious voice whispered secrets of forgotten magic to her.
+The chamber revealed a legendary staff that pulsed with power.
+
+pip install -r requirements.txt
