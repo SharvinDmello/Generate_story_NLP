@@ -11,6 +11,13 @@
       <h1>Dynamic Story Continuation</h1>
 
       <div class="input-area">
+        <fieldset class="engines">
+          <legend>Write with</legend>
+          <label><input type="radio" name="engine" value="local" checked /> My own model</label>
+          <label><input type="radio" name="engine" value="gemini" /> Gemini API</label>
+          <select id="model" aria-label="Model"></select>
+          <p id="engine-note" role="status"></p>
+        </fieldset>
         <label for="prompt">Enter story prompt / continue a story:</label>
         <textarea
           id="prompt"

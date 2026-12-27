@@ -1,65 +1,50 @@
 # Dynamic Story Continuation
 
-An AI-powered creative writing assistant that helps you continue stories naturally while maintaining consistency with characters and previous events. The project uses **Google Gemini 2.0 Flash** for text generation and **spaCy** for context-aware memory extraction.
+Write the start of a story and let AI continue it. The app remembers characters and
+events, so later paragraphs stay consistent.
 
-## 🚀 Features
+You choose who writes:
 
-- **Natural Story Continuation**: Generates engaging 4-5 sentence paragraphs that follow the flow of your prompt.
-- **Context-Aware Memory**: Automatically extracts and remembers characters and events to ensure narrative consistency.
-- **Persistent State**: Stores story context in `memory.json`, allowing you to resume sessions or reset progress.
-- **Web Interface**: A clean, responsive dashboard for writing and viewing story continuations.
+| Option | Runs on | Needs |
+| --- | --- | --- |
+| **My own model** | Your computer, through [Ollama](https://ollama.com) | Ollama and one downloaded model |
+| **Gemini API** | Google's servers | A Gemini API key |
 
-## 🛠️ Tech Stack
+## Install (Python 3.11 or newer)
 
-- **Backend**: Python, Flask
-- **NLP**: spaCy (`en_core_web_sm`)
-- **LLM**: Google Gemini 2.0 Flash
-- **Frontend**: HTML5, Vanilla CSS, JavaScript
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # fish: source .venv/bin/activate.fish
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+cp .env.example .env
+```
 
-## 📦 Installation
+## Set up an engine
 
-1. **Clone the repository**:
-   ```bash
-   git clone <repository-url>
-   cd "NLP"
-   ```
+**My own model:** run `ollama pull llama3.2:3b`. Every model in `ollama list` appears in the
+app. `LOCAL_MODEL` in `.env` sets the default.
 
-2. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+To use a model you trained yourself, export it as GGUF, create a file named `Modelfile`
+containing `FROM ./my-model.gguf`, then run `ollama create my-story-model -f Modelfile`.
 
-3. **Download spaCy model**:
-   ```bash
-   python -m spacy download en_core_web_sm
-   ```
+**Gemini API:** create a key at <https://aistudio.google.com/apikey> and put it in `.env` as
+`GEMINI_API_KEY`. Never put it in the code or commit `.env`.
 
-4. **Configure Gemini API Key**:
-   Open `pipeline.py` and set your `gemini_api_key` on line 22:
-   ```python
-   self.gemini_api_key = "YOUR_API_KEY_HERE"
-   ```
+## Run
 
-## 🎮 Usage
+```bash
+python app.py                    # then open http://localhost:5000
+python generate.py "Captain Vega stood on the bridge." --engine local
+python generate.py "Captain Vega stood on the bridge." --engine gemini
+python -m pytest                 # tests
+```
 
-1. **Start the Flask server**:
-   ```bash
-   python app.py
-   ```
+The app is for one person on one computer: there is a single story memory, in `memory.json`.
 
-2. **Access the web app**:
-   Open [http://localhost:5000](http://localhost:5000) in your web browser.
+## Files
 
-3. **Interact**:
-   - Type a story prompt in the text area.
-   - Click **Generate continuation** to get the next part of the story.
-   - Use **Reset Memory** to start a fresh story.
-
-## 📁 Project Structure
-
-- `app.py`: Flask application server and API routes.
-- `pipeline.py`: Core logic for NLP processing and AI generation.
-- `memory.json`: Persistent storage for characters and events.
-- `static/`: Frontend assets (JavaScript and CSS).
-- `templates/`: HTML templates.
-- `requirements.txt`: Python package dependencies.
+- `app.py`: web server
+- `generators.py`: the two engines
+- `pipeline.py`: character and event memory
+- `generate.py`: command-line version

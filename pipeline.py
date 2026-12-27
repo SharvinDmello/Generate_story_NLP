@@ -1,267 +1,145 @@
-import os
+"""Story memory (characters and events) plus the generate step."""
 import json
+import os
 import re
-from typing import List, Dict, Any
-import spacy
+import threading
 from pathlib import Path
-import google.generativeai as genai
+
+import spacy
+
+from generators import GenerationError, load_engines
+
+TITLES = {
+    "captain", "princess", "prince", "detective", "king", "queen", "wizard", "officer",
+    "agent", "doctor", "professor", "lord", "lady", "sir", "mr", "mrs", "ms", "dr",
+}
+API_KEY_PATTERN = re.compile(r"AIza[\w-]{30,}|\bsk-[\w-]{20,}")
+SUBJECT_DEPS = {"nsubj", "nsubjpass", "npadvmod"}
+NOT_PEOPLE = {"DATE", "TIME", "LANGUAGE", "NORP", "EVENT"}
+
 
 class Pipeline:
-    def __init__(self, memory_path: str = "memory.json"):
-        self.memory_path = memory_path
-        self._ensure_memory_file()
-
+    def __init__(self, memory_path="memory.json", engines=None):
+        self.memory_path = Path(memory_path)
+        self.engines = engines or load_engines()
+        self.lock = threading.Lock()
         try:
             self.nlp = spacy.load("en_core_web_sm")
-            print("Loaded spaCy model: en_core_web_sm")
-        except Exception:
+            self.has_model = True
+        except OSError:
+            print("WARNING: spaCy model missing, so character detection is basic. "
+                  "Run: python -m spacy download en_core_web_sm")
             self.nlp = spacy.blank("en")
-            print("Using blank spaCy pipeline")
+            self.nlp.add_pipe("sentencizer")
+            self.has_model = False
 
-        try:
-            self.gemini_api_key = "your gemini_api_key here"
-            genai.configure(api_key=self.gemini_api_key)
-            self.model = genai.GenerativeModel('models/gemini-2.0-flash')
-            print("Loaded Gemini 2.0 Flash for real story generation")
-        except Exception as e:
-            print(f"Failed to load Gemini AI: {e}")
-            self.model = None
+    # --- memory file ---
 
-    def _ensure_memory_file(self):
-        p = Path(self.memory_path)
-        if not p.exists():
-            p.write_text(json.dumps({"characters": {}, "events": []}, indent=2))
+    def read_memory(self):
+        if not self.memory_path.exists():
+            return {"characters": {}, "events": []}
+        memory = json.loads(self.memory_path.read_text(encoding="utf-8"))
+        return {"characters": memory.get("characters", {}), "events": memory.get("events", [])}
 
-    def read_memory(self) -> Dict[str, Any]:
-        default = {"characters": {}, "events": []}
-        p = Path(self.memory_path)
-        if not p.exists():
-            self.write_memory(default)
-            return default
-        try:
-            with open(self.memory_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            self.write_memory(default)
-            return default
+    def write_memory(self, memory):
+        # Write then rename, so a crash cannot leave a half-written file.
+        temp = self.memory_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp, self.memory_path)
 
-        if not isinstance(data, dict):
-            self.write_memory(default)
-            return default
+    def reset_memory(self):
+        with self.lock:
+            self.write_memory({"characters": {}, "events": []})
 
-        if "characters" not in data:
-            data["characters"] = {}
-        if "events" not in data:
-            data["events"] = []
+    # --- extraction ---
 
-        return data
+    @staticmethod
+    def _clean_name(tokens):
+        words = [t.text for t in tokens if t.is_alpha and t.text[0].isupper()]
+        while words and words[0].lower() in TITLES:
+            words.pop(0)
+        return " ".join(words)
 
-    def write_memory(self, mem: Dict[str, Any]):
-        with open(self.memory_path, "w", encoding="utf-8") as f:
-            json.dump(mem, f, indent=2, ensure_ascii=False)
-
-    def extract_characters(self, text: str) -> List[str]:
-        print(f"Extracting characters from: {repr(text)}")
-        
-        characters = set()
-        
-        character_roles = {
-            'captain', 'princess', 'detective', 'friend', 'friends', 'king', 'queen',
-            'wizard', 'soldier', 'officer', 'agent', 'doctor', 'professor', 'man', 'woman',
-            'boy', 'girl', 'child', 'person', 'stranger', 'visitor'
-        }
-        
-        sentences = [s.strip() for s in text.split('.') if s.strip()]
-        
-        for sentence in sentences:
-            words = sentence.split()
-            
-            for i, word in enumerate(words):
-                word_lower = word.lower().strip(' ,.!?;:')
-                
-                if word_lower in character_roles:
-                    if i > 0:
-                        prev_word = words[i-1]
-                        if (prev_word[0].isupper() and 
-                            len(prev_word) > 2 and 
-                            prev_word.isalpha() and
-                            prev_word.lower() not in self._get_common_words()):
-                            characters.add(prev_word)
-                    
-                    characters.add(word_lower.title())
-        
-        for word in text.split():
-            clean_word = word.strip(' ,.!?;:"')
-            if (len(clean_word) > 2 and 
-                clean_word[0].isupper() and 
-                clean_word.isalpha() and
-                clean_word.lower() not in self._get_common_words() and
-                clean_word not in ['A', 'The', 'In', 'On', 'At']):
-                characters.add(clean_word)
-        
-        final_chars = []
-        for char in characters:
-            if self._is_likely_character(char):
-                final_chars.append(char)
-        
-        print(f"Final characters: {final_chars}")
-        return final_chars
-
-    def _get_common_words(self):
-        return {
-            'the', 'a', 'an', 'and', 'but', 'or', 'in', 'on', 'at', 'to', 'from',
-            'with', 'by', 'for', 'of', 'about', 'as', 'into', 'like', 'through',
-            'after', 'over', 'between', 'out', 'against', 'during', 'without',
-            'before', 'under', 'around', 'among'
-        }
-
-    def _is_likely_character(self, word: str) -> bool:
-        word_lower = word.lower()
-        non_characters = {
-            'finally', 'meanwhile', 'suddenly', 'however', 'later', 'then', 
-            'now', 'soon', 'quickly', 'slowly', 'first', 'second', 'third'
-        }
-        
-        if word_lower in non_characters:
-            return False
-        if len(word) < 2:
-            return False
-        return True
-
-    def extract_events(self, text: str) -> List[Dict[str, Any]]:
-        events = []
-        sentences = [s.strip() for s in text.split('.') if s.strip() and len(s.strip()) > 10]
-        
-        for sentence in sentences:
-            events.append({
-                "sentence": sentence,
-                "verbs": [],
-                "subjects": [],
-                "objects": []
-            })
-        
-        return events
-
-    def update_memory(self, prompt: str, characters: List[str], events: List[Dict[str, Any]]):
-        mem = self.read_memory()
-        
-        print(f"Updating memory with characters: {characters}")
-
-        for name in characters:
-            if name and self._is_likely_character(name):
-                clean_name = name.strip()
-                if clean_name not in mem["characters"]:
-                    mem["characters"][clean_name] = {
-                        "traits": [],
-                        "mentions": 1,
-                        "notes": []
-                    }
-                else:
-                    mem["characters"][clean_name]["mentions"] += 1
-
-        existing_sentences = {e["sentence"] for e in mem["events"]}
-        for event in events:
-            sentence = event["sentence"]
-            if sentence and sentence not in existing_sentences:
-                mem["events"].append(event)
-                existing_sentences.add(sentence)
-
-        self.write_memory(mem)
-        return mem
-
-    def summarize_memory(self, mem: Dict[str, Any], limit_chars: int = 800) -> str:
-        lines = []
-        
-        if mem.get("characters"):
-            lines.append("Characters:")
-            for name, info in mem["characters"].items():
-                mention_count = info.get('mentions', 0)
-                lines.append(f"- {name} (mentions: {mention_count})")
+    def extract_characters(self, doc):
+        names = []
+        if self.has_model:
+            names += [self._clean_name(e) for e in doc.ents if e.label_ == "PERSON"]
+            for token in doc:
+                # Whoever acts in a sentence is probably a character. spaCy often labels
+                # invented names as places, so a place label alone does not rule one out.
+                role = token.head.dep_ if token.dep_ == "conj" else token.dep_
+                if (token.pos_ == "PROPN" and role in SUBJECT_DEPS
+                        and token.ent_type_ not in NOT_PEOPLE):
+                    names.append(self._clean_name(
+                        [t for t in token.lefts if t.dep_ == "compound"] + [token]))
         else:
-            lines.append("Characters: None yet")
+            for sentence in doc.sents:
+                for i, token in enumerate(sentence):
+                    if i and token.is_alpha and token.is_title and not token.is_stop:
+                        names.append(self._clean_name([token]))
+        return list(dict.fromkeys(n for n in names if len(n) > 1))
 
-        if mem.get("events"):
-            lines.append("")
-            lines.append("Recent events:")
-            for ev in mem["events"][-6:]:
-                event_text = ev.get('sentence', '')
-                if event_text:
-                    lines.append(f"- {event_text}")
-        else:
-            lines.append("")
-            lines.append("Recent events: None yet")
+    @staticmethod
+    def _known_name(name, characters):
+        """Match "Vega" to a stored "Elena Vega", and the other way round."""
+        words = set(name.split())
+        for known in characters:
+            if words <= set(known.split()) or words >= set(known.split()):
+                return known
+        return name
 
-        summary = "\n".join(lines)
-        if len(summary) > limit_chars:
-            summary = summary[:limit_chars] + "..."
-        return summary
+    def add_to_memory(self, memory, text):
+        """Add sentences not seen before. Returns the characters found in the text."""
+        doc = self.nlp(text)
+        seen = {event["sentence"] for event in memory["events"]}
+        characters = memory["characters"]
+        for sentence in doc.sents:
+            clean = sentence.text.strip()
+            if not any(c.isalpha() for c in clean) or clean in seen:
+                continue
+            seen.add(clean)
+            memory["events"].append({"sentence": clean})
+        found = []
+        for name in self.extract_characters(doc):
+            known = self._known_name(name, characters)
+            characters.setdefault(known, {"mentions": 0})
+            if known not in found:
+                found.append(known)
+        for name in found:
+            words = set(name.split())
+            characters[name]["mentions"] = sum(
+                bool(words & set(re.findall(r"\w+", e["sentence"]))) for e in memory["events"])
+        return found
 
-    def generate_real_continuation(self, prompt: str, memory_summary: str) -> str:
-        if self.model is None:
-            return f"Error: Gemini AI not configured. Please check API key."
-        
-        system_prompt = f"""
-        You are a creative fiction writer. Continue this story naturally in 1 paragraph (4-5 sentences).
-        
-        MEMORY CONTEXT (previous characters and events):
-        {memory_summary}
-        
-        CURRENT STORY TO CONTINUE:
-        {prompt}
-        
-        Instructions:
-        - Continue the story naturally from where it left off
-        - Maintain consistency with characters and previous events  
-        - Write only 1 paragraph (4-5 sentences)
-        - Keep the same writing style and tone
-        - Make it creative and engaging
-        - Do not repeat what was already said
-        """
-        
-        try:
-            print("Calling Gemini API...")
-            response = self.model.generate_content(
-                system_prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.8,
-                    max_output_tokens=250,
-                )
-            )
-            
-            if response.text:
-                generated_text = response.text.strip()
-                print(f"Gemini response received")
-                return generated_text
-            else:
-                return f"{prompt} The story took an unexpected turn."
-                
-        except Exception as e:
-            print(f"Gemini API error: {e}")
-            return f"API Error: {str(e)}"
+    @staticmethod
+    def summarize_memory(memory):
+        top = sorted(memory["characters"].items(), key=lambda c: -c[1].get("mentions", 0))[:12]
+        people = [f"- {name} (mentions: {info.get('mentions', 0)})" for name, info in top]
+        events = [f"- {event['sentence'][:300]}" for event in memory["events"][-8:]]
+        return "\n".join(["Characters:", *(people or ["- None yet"]), "",
+                          "Recent events:", *(events or ["- None yet"])])
 
-    def generate_continuation(self, prompt: str, memory_summary: str, target_words: int = 150) -> str:
-        print(f"Generating REAL AI continuation for: {repr(prompt)}")
-        
-        continuation = self.generate_real_continuation(prompt, memory_summary)
-        
-        print(f"Generated REAL AI continuation ({len(continuation.split())} words)")
-        return continuation
+    # --- main entry point ---
 
-    def process_and_generate(self, prompt: str) -> Dict[str, Any]:
-        clean_prompt = re.sub(r'\s+', ' ', prompt).strip()
-        print(f"Processing: {repr(clean_prompt)}")
+    def process_and_generate(self, prompt, engine="local", model=None):
+        if engine not in self.engines:
+            raise GenerationError(f"Unknown engine: {engine}")
+        if API_KEY_PATTERN.search(prompt):
+            raise GenerationError("That looks like an API key, so it was not saved or sent.")
+        prompt = re.sub(r"\s+", " ", prompt).strip()
 
-        characters = self.extract_characters(clean_prompt)
-        events = self.extract_events(clean_prompt)
-
-        memory = self.update_memory(clean_prompt, characters, events)
-        memory_summary = self.summarize_memory(memory)
-
-        continuation = self.generate_continuation(clean_prompt, memory_summary)
-
+        # One story at a time: memory is read, used and saved as a single step.
+        with self.lock:
+            memory = self.read_memory()
+            context = self.summarize_memory(memory)
+            continuation = self.engines[engine].generate(prompt, context, model)
+            # Saved only after success, so a failed request leaves memory unchanged.
+            found = self.add_to_memory(memory, prompt)
+            found += [n for n in self.add_to_memory(memory, continuation) if n not in found]
+            self.write_memory(memory)
         return {
             "continuation": continuation,
-            "memory_summary": memory_summary,
-            "characters": characters,
-            "events_count": len(memory.get("events", []))
+            "memory_summary": self.summarize_memory(memory),
+            "characters": found,
+            "events_count": len(memory["events"]),
         }

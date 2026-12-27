@@ -1,44 +1,57 @@
-
-from flask import Flask, render_template, request, jsonify
 import os
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, render_template, request
+
+from generators import GenerationError
 from pipeline import Pipeline
 
-app = Flask(__name__, static_folder="static", template_folder="templates")
+load_dotenv()
+MAX_PROMPT_CHARS = 8000
 
 
-pipeline = Pipeline(memory_path="memory.json")
+def create_app(pipeline=None):
+    app = Flask(__name__)
+    pipeline = pipeline or Pipeline()
 
-@app.route("/")
-def index():
-    return render_template("index.html")
+    @app.get("/")
+    def index():
+        return render_template("index.html")
 
+    @app.get("/api/engines")
+    def engines():
+        return jsonify({name: {"label": engine.label, **engine.status()}
+                        for name, engine in pipeline.engines.items()})
 
-@app.route("/api/reset", methods=["POST"])
-def reset_memory():
-    try:
-        default = {"characters": {}, "events": []}
-        pipeline.write_memory(default)
-        return jsonify({"ok": True, "message": "Memory reset successful."})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+    @app.post("/api/reset")
+    def reset_memory():
+        pipeline.reset_memory()
+        return jsonify({"ok": True})
 
+    @app.post("/api/generate")
+    def generate():
+        data = request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
+        prompt = data.get("prompt")
+        model = data.get("model") or None
+        engine = data.get("engine", "local")
+        if not isinstance(prompt, str) or not prompt.strip():
+            return jsonify({"error": "Please enter a story prompt."}), 400
+        if len(prompt) > MAX_PROMPT_CHARS:
+            return jsonify({"error": f"Prompt is over {MAX_PROMPT_CHARS} characters."}), 400
+        if not isinstance(engine, str) or not isinstance(model, (str, type(None))):
+            return jsonify({"error": "Invalid engine or model."}), 400
+        try:
+            return jsonify(pipeline.process_and_generate(prompt, engine, model))
+        except GenerationError as e:
+            return jsonify({"error": str(e)}), 502
 
-@app.route("/api/generate", methods=["POST"])
-def generate():
-    data = request.json or {}
-    prompt = data.get("prompt", "").strip()
-    user_action = data.get("user_action", None)
-    if not prompt:
-        return jsonify({"error": "Empty prompt"}), 400
+    @app.errorhandler(500)
+    def server_error(_):
+        return jsonify({"error": "Server error. See the terminal for details."}), 500
 
+    return app
 
-    try:
-
-        result = pipeline.process_and_generate(prompt)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 if __name__ == "__main__":
-
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    create_app().run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)))

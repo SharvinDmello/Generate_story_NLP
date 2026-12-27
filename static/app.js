@@ -1,122 +1,87 @@
+const $ = (id) => document.getElementById(id);
+const promptEl = $("prompt");
+const generateBtn = $("generateBtn");
+const resetBtn = $("resetBtn");
+const continuationEl = $("continuation");
+const memoryEl = $("memory");
+const modelEl = $("model");
+const noteEl = $("engine-note");
+const radios = [...document.querySelectorAll('input[name="engine"]')];
 
-const promptEl = document.getElementById("prompt");
-const generateBtn = document.getElementById("generateBtn");
-const continuationEl = document.getElementById("continuation");
-const memoryEl = document.getElementById("memory");
-const resetBtn = document.getElementById("resetBtn");
+let engines = {};
+const selectedEngine = () => radios.find((r) => r.checked).value;
 
+function showEngine() {
+  const info = engines[selectedEngine()];
+  if (!info) return;
+  modelEl.replaceChildren(
+    ...info.models.map((m) => new Option(m, m, false, m === info.default))
+  );
+  modelEl.hidden = info.models.length === 0;
+  noteEl.textContent = info.error || "";
+  generateBtn.disabled = Boolean(info.error);
+}
 
-function showStatus(msg, timeout = 2000) {
-  let s = document.getElementById("status-msg");
-  if (!s) {
-    s = document.createElement("span");
-    s.id = "status-msg";
-    s.style.marginLeft = "10px";
-    s.style.color = "#94a3b8";
-    generateBtn.parentNode.appendChild(s);
-  }
-  s.textContent = msg;
-  if (timeout) {
-    clearTimeout(s._t);
-    s._t = setTimeout(() => { s.textContent = ""; }, timeout);
+async function loadEngines() {
+  try {
+    engines = await (await fetch("/api/engines")).json();
+    showEngine();
+  } catch (err) {
+    noteEl.textContent = "Could not load the engine list: " + err.message;
   }
 }
 
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Unknown server error");
+  return data;
+}
 
-function appendContinuation(text) {
-  if (!text) return;
-
-
-  const continuations = text.split('\n\n').filter(c => c.trim());
-  const firstContinuation = continuations[0] || text;
-
-
-  if (continuationEl.textContent && continuationEl.textContent.trim().length > 0) {
-    continuationEl.textContent += "\n\n" + firstContinuation.trim();
-  } else {
-    continuationEl.textContent = firstContinuation.trim();
-  }
-
-  continuationEl.scrollTop = continuationEl.scrollHeight;
+function showError(message) {
+  noteEl.textContent = message;
 }
 
 generateBtn.onclick = async () => {
   const prompt = promptEl.value.trim();
-  if (!prompt) {
-    alert("Please enter a prompt.");
-    return;
-  }
+  if (!prompt) return showError("Please enter a story prompt.");
 
-  generateBtn.disabled = true;
+  noteEl.textContent = "";
+  generateBtn.disabled = resetBtn.disabled = true;
   generateBtn.textContent = "Generating...";
-  showStatus("Contacting server...");
-
   try {
-    const res = await fetch("/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt })
+    const data = await post("/api/generate", {
+      prompt,
+      engine: selectedEngine(),
+      model: modelEl.value,
     });
-
-    const data = await res.json();
-
-    if (!res.ok) {
-
-      const msg = data && data.error ? data.error : "Unknown error from server";
-      continuationEl.textContent = "Error: " + msg;
-      memoryEl.textContent = "";
-      showStatus("Error");
-    } else {
-
-      let cont = data.continuation || "(no continuation returned)";
-
-
-      const continuations = cont.split('\n\n').filter(c => c.trim());
-      if (continuations.length > 1) {
-        cont = continuations[0];
-        console.log("Multiple continuations detected, using first one:", cont);
-      }
-
-      appendContinuation(cont);
-
-
-      memoryEl.textContent = data.memory_summary || "(no memory)";
-
-      showStatus("Done", 1200);
-    }
+    const previous = continuationEl.textContent;
+    continuationEl.textContent = (previous ? previous + "\n\n" : "") + data.continuation;
+    memoryEl.textContent = data.memory_summary;
   } catch (err) {
-    continuationEl.textContent = "Network error: " + String(err);
-    memoryEl.textContent = "";
-    showStatus("Network error");
+    showError(err.message);
   } finally {
-    generateBtn.disabled = false;
+    generateBtn.disabled = Boolean(engines[selectedEngine()]?.error);
+    resetBtn.disabled = false;
     generateBtn.textContent = "Generate continuation";
   }
 };
 
+resetBtn.onclick = async () => {
+  if (!confirm("Reset memory? This permanently clears stored characters and events.")) return;
+  try {
+    await post("/api/reset");
+    memoryEl.textContent = "(memory reset)";
+    continuationEl.textContent = "";
+    noteEl.textContent = "";
+  } catch (err) {
+    showError(err.message);
+  }
+};
 
-if (resetBtn) {
-  resetBtn.onclick = async () => {
-    if (!confirm("Reset memory? This will clear stored characters and events permanently.")) return;
-    resetBtn.disabled = true;
-    resetBtn.textContent = "Resetting...";
-    try {
-      const res = await fetch("/api/reset", { method: "POST" });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-
-        memoryEl.textContent = "(memory reset)";
-
-        continuationEl.textContent = "";
-        alert("Memory has been reset.");
-      } else {
-        alert("Reset failed: " + (data.error || JSON.stringify(data)));
-      }
-    } catch (err) {
-      alert("Network error: " + err);
-    } finally {
-      resetBtn.disabled = false;
-      resetBtn.textContent = "Reset Memory";
-    }
-  };
-}
+radios.forEach((r) => (r.onchange = showEngine));
+loadEngines();

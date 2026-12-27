@@ -52,3 +52,12 @@ button.muted {
   margin-left: 8px;
   font-weight: 600;
 }
+
+
+.engines { border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; margin: 0 0 16px; padding: 10px 12px; }
+.engines legend { color: var(--muted); padding: 0 6px; }
+.engines label { display: inline-block; margin: 0 16px 0 0; color: var(--text); cursor: pointer; }
+.engines select { background: var(--card); color: var(--text); border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 6px 8px; }
+#engine-note { margin: 8px 0 0; color: #fca5a5; }
+#engine-note:empty { display: none; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
